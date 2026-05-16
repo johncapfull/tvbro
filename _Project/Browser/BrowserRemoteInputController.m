@@ -59,6 +59,9 @@ static NSString *BrowserPressPhaseString(UIPressPhase phase) {
 @property (nonatomic) CFTimeInterval lastSelectPressTimestamp;
 @property (nonatomic) BOOL awaitingSecondSelectPress;
 
+@property (nonatomic, readwrite) NSTimer *cursorUpdateTimer;
+@property (nonatomic) BOOL cursorIsInPointerShape;
+
 @end
 
 @implementation BrowserRemoteInputController
@@ -86,8 +89,41 @@ static NSString *BrowserPressPhaseString(UIPressPhase phase) {
         _manualScrollPanRecognizer.cancelsTouchesInView = NO;
         _manualScrollPanRecognizer.enabled = NO;
         [rootView addGestureRecognizer:_manualScrollPanRecognizer];
+        
+        _cursorUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+            target:self selector:@selector(cursorUpdateTimerFired:)
+            userInfo:nil repeats:YES];
+        _cursorIsInPointerShape = NO;
+
     }
     return self;
+}
+
+- (void)cursorUpdateTimerFired:(NSTimer *)timer {
+    BOOL needCursor = NO;
+    if ([self.host browserRemoteInputControllerTabOverviewVisible]) {
+        if ([self.host browserRemoteInputControllerTabOverviewContainsPoint:self.cursorView.frame.origin]) {
+            needCursor = YES;
+        }
+    } else if (self.cursorModeEnabled) {
+        NSString *containsLink = [self.host browserRemoteInputControllerHoverStateAtCursorPoint:self.cursorView.frame.origin];
+        if ([containsLink isEqualToString:@"true"]) {
+            needCursor = YES;
+        }
+    }
+    [self updateCursorShapeIsPointer:needCursor];
+}
+
+- (void)updateCursorShapeIsPointer:(BOOL)isPointer {
+    if (self.cursorIsInPointerShape == isPointer) {
+        return;
+    }
+    self.cursorIsInPointerShape = isPointer;
+    if (isPointer) {
+        self.cursorView.image = BrowserPointerCursor();
+    } else {
+        self.cursorView.image = BrowserDefaultCursor();
+    }
 }
 
 - (void)setCursorModeEnabled:(BOOL)cursorModeEnabled {
@@ -426,20 +462,6 @@ static NSString *BrowserPressPhaseString(UIPressPhase phase) {
             }
             self.cursorView.frame = rect;
             self.lastTouchLocation = location;
-        }
-
-        self.cursorView.image = BrowserDefaultCursor();
-        if ([self.host browserRemoteInputControllerTabOverviewVisible]) {
-            if ([self.host browserRemoteInputControllerTabOverviewContainsPoint:self.cursorView.frame.origin]) {
-                self.cursorView.image = BrowserPointerCursor();
-            }
-            break;
-        }
-        if (self.cursorModeEnabled) {
-            NSString *containsLink = [self.host browserRemoteInputControllerHoverStateAtCursorPoint:self.cursorView.frame.origin];
-            if ([containsLink isEqualToString:@"true"]) {
-                self.cursorView.image = BrowserPointerCursor();
-            }
         }
         break;
     }
